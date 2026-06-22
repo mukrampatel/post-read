@@ -1,110 +1,130 @@
-import { GoogleGenAI } from "@google/genai";
-import { SessionData, ImageSize } from "../types";
-import { SYSTEM_PROMPT, GEMINI_MODEL, GEMINI_IMAGE_MODEL, BASE_STYLES } from "../constants";
+import React, { useState, useEffect } from 'react';
+import NotesGenerator from './NotesGenerator';
+import QuizGenerator from './QuizGenerator';
+import ApiKeyGate from './ApiKeyGate';
+import { TranscriptMeta } from './types';
+import { DEFAULT_LOGO } from './constants';
+import { KeyRound } from 'lucide-react';
 
-const getClient = (apiKey: string) => new GoogleGenAI({ apiKey });
+type Mode = 'notes' | 'quiz';
 
-export const generateImage = async (prompt: string, size: ImageSize, apiKey: string): Promise<string> => {
-  const client = getClient(apiKey);
-  const response = await client.models.generateContent({
-    model: GEMINI_IMAGE_MODEL,
-    contents: {
-      parts: [{ text: prompt }],
-    },
-    config: {
-      imageConfig: {
-        imageSize: size,
-      }
+const STORAGE_KEY = 'be10x_gemini_key';
+
+const App: React.FC = () => {
+  const [mode, setMode] = useState<Mode>('notes');
+
+  // The active key (empty until the user clicks Continue on the key screen).
+  const [apiKey, setApiKey] = useState<string>('');
+  // A previously remembered key, used only to pre-fill the key screen.
+  const [savedKey, setSavedKey] = useState<string>('');
+  const [keyLoaded, setKeyLoaded] = useState(false);
+
+  // Shared across both tools: paste once, use for notes AND quiz
+  const [transcript, setTranscript] = useState<string>('');
+  const [transcriptMeta, setTranscriptMeta] = useState<TranscriptMeta | null>(null);
+
+  // On load, read a remembered key (if any) to pre-fill the key screen.
+  // Note: we do NOT start the app automatically — the key screen always shows first.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) setSavedKey(saved);
+    } catch (e) {
+      // ignore storage errors
     }
-  });
+    setKeyLoaded(true);
+  }, []);
 
-  // Extract image from response
-  const candidates = response.candidates;
-  if (candidates) {
-     for (const candidate of candidates) {
-        if (candidate.content && candidate.content.parts) {
-            for (const part of candidate.content.parts) {
-                if (part.inlineData && part.inlineData.data) {
-                    return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-                }
-            }
-        }
-     }
+  const handleKeySubmit = (key: string, remember: boolean) => {
+    setApiKey(key);
+    try {
+      if (remember) {
+        localStorage.setItem(STORAGE_KEY, key);
+        setSavedKey(key);
+      } else {
+        localStorage.removeItem(STORAGE_KEY);
+        setSavedKey('');
+      }
+    } catch (e) {
+      // ignore storage errors
+    }
+  };
+
+  const handleChangeKey = () => {
+    setApiKey('');
+    setSavedKey('');
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (e) {
+      // ignore storage errors
+    }
+  };
+
+  const tabBase = 'px-4 py-1.5 rounded-md text-sm font-medium transition-colors';
+  const tabActive = 'bg-indigo-600 text-white shadow-sm';
+  const tabIdle = 'text-slate-600 hover:bg-slate-100';
+
+  // Wait until we've checked storage to avoid a flicker.
+  if (!keyLoaded) {
+    return <div className="min-h-screen bg-slate-100" />;
   }
-  throw new Error("No image generated.");
+
+  // The key screen always shows first; a remembered key is pre-filled.
+  if (!apiKey) {
+    return <ApiKeyGate onSubmit={handleKeySubmit} initialKey={savedKey} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div className="max-w-screen-2xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <img src={DEFAULT_LOGO} alt="Be10X" className="h-8 w-auto object-contain" />
+            <span className="text-base font-bold text-slate-800 truncate hidden sm:block">
+              Be10X Content Studio
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-lg border border-slate-200">
+              <button onClick={() => setMode('notes')} className={`${tabBase} ${mode === 'notes' ? tabActive : tabIdle}`}>
+                Session Notes
+              </button>
+              <button onClick={() => setMode('quiz')} className={`${tabBase} ${mode === 'quiz' ? tabActive : tabIdle}`}>
+                Quiz Generator
+              </button>
+            </div>
+            <button
+              onClick={handleChangeKey}
+              title="Change API key"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 transition-colors"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Change key</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {mode === 'notes' ? (
+        <NotesGenerator
+          apiKey={apiKey}
+          transcript={transcript}
+          setTranscript={setTranscript}
+          transcriptMeta={transcriptMeta}
+          setTranscriptMeta={setTranscriptMeta}
+        />
+      ) : (
+        <QuizGenerator
+          apiKey={apiKey}
+          transcript={transcript}
+          setTranscript={setTranscript}
+          transcriptMeta={transcriptMeta}
+          setTranscriptMeta={setTranscriptMeta}
+        />
+      )}
+    </div>
+  );
 };
 
-export const generateSessionNotes = async (data: SessionData, apiKey: string): Promise<string> => {
-  const client = getClient(apiKey);
-  
-  // Transform resources format from "Label - URL" to "Label | URL" for the prompt
-  const formattedResources = data.resources
-    .split('\n')
-    .map(line => line.replace(' - ', ' | '))
-    .join('\n');
-
-  // Construct the prompt with clear blocks
-  const userPrompt = `
----METADATA START---
-Title: ${data.meta.title || "Untitled Session"}
----METADATA END---
-
----TRANSCRIPT OR NOTES START---
-${data.transcript}
----TRANSCRIPT OR NOTES END---
-
----RESOURCES START---
-${formattedResources || ""}
----RESOURCES END---
-
----IMAGE URLS START---
-${data.images || ""}
----IMAGE URLS END---
-`;
-
-  try {
-    const response = await client.models.generateContent({
-      model: GEMINI_MODEL,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.3,
-      },
-      contents: userPrompt,
-    });
-
-    const text = response.text;
-    if (!text) throw new Error("No content generated.");
-    
-    // Clean up markdown code blocks if present
-    const cleanNotesHtml = text.replace(/^```html/, '').replace(/^```/, '').replace(/```$/, '');
-    
-    // Wrap the LLM's HTML body content into the full document structure
-    // Note: LLM generates the H1 and Metadata section now based on instructions
-    const fullHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${data.meta.title || "Session Notes"}</title>
-  <style>
-    ${BASE_STYLES}
-  </style>
-</head>
-<body>
-  <div class="container">
-    <header>
-      ${data.logo ? `<img class="logo" src="${data.logo}" alt="Company Logo" />` : ''}
-    </header>
-    <main>
-      ${cleanNotesHtml}
-    </main>
-  </div>
-</body>
-</html>`;
-
-    return fullHtml;
-  } catch (error) {
-    console.error("Gemini API Error:", error);
-    throw error;
-  }
-};
+export default App;

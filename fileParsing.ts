@@ -1,82 +1,40 @@
-import React, { useState } from 'react';
-import { SessionData, GenerationStatus, TranscriptMeta } from '../types';
-import { FormSection } from './FormSection';
-import { PreviewSection } from './PreviewSection';
-import { generateSessionNotes } from '../services/geminiService';
-import { DEFAULT_LOGO } from '../constants';
+// Lightweight transcript file parsing for .txt and .vtt files.
+// (PDF parsing intentionally removed — the combined tool only ingests transcripts.)
 
-interface NotesGeneratorProps {
-  apiKey: string;
-  transcript: string;
-  setTranscript: (val: string) => void;
-  transcriptMeta: TranscriptMeta | null;
-  setTranscriptMeta: (meta: TranscriptMeta | null) => void;
-}
+export const parseTranscriptFile = async (file: File): Promise<string> => {
+  const extension = file.name.split('.').pop()?.toLowerCase();
 
-const NotesGenerator: React.FC<NotesGeneratorProps> = ({
-  apiKey,
-  transcript,
-  setTranscript,
-  transcriptMeta,
-  setTranscriptMeta,
-}) => {
-  const [data, setData] = useState<SessionData>({
-    transcript: '',
-    resources: '',
-    images: '',
-    logo: DEFAULT_LOGO,
-    meta: {
-      title: ''
-    }
-  });
-
-  const [status, setStatus] = useState<GenerationStatus>({
-    isLoading: false,
-    error: null,
-    result: null
-  });
-
-  const handleGenerate = async () => {
-    setStatus({ isLoading: true, error: null, result: null });
-    try {
-      const html = await generateSessionNotes({ ...data, transcript }, apiKey);
-      setStatus({ isLoading: false, error: null, result: html });
-    } catch (err: any) {
-      setStatus({
-        isLoading: false,
-        error: err.message || "Failed to generate notes. Please check your inputs and try again.",
-        result: null
-      });
-    }
-  };
-
-  return (
-    <div className="bg-slate-100 text-slate-900 font-sans min-h-[calc(100vh-64px)]">
-      <main className="max-w-screen-2xl mx-auto p-4 md:p-6 min-h-[calc(100vh-64px)]">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-[calc(100vh-112px)]">
-          <div className="h-full overflow-hidden">
-            <FormSection
-              data={data}
-              setData={setData}
-              apiKey={apiKey}
-              transcript={transcript}
-              setTranscript={setTranscript}
-              transcriptMeta={transcriptMeta}
-              setTranscriptMeta={setTranscriptMeta}
-              isLoading={status.isLoading}
-              onSubmit={handleGenerate}
-            />
-          </div>
-          <div className="h-full overflow-hidden">
-            <PreviewSection
-              htmlContent={status.result}
-              error={status.error}
-            />
-          </div>
-        </div>
-      </main>
-    </div>
-  );
+  switch (extension) {
+    case 'vtt':
+      return parseVtt(file);
+    case 'txt':
+      return parseTxt(file);
+    default:
+      throw new Error(`Unsupported file type: .${extension}. Please upload a .txt or .vtt file.`);
+  }
 };
 
-export default NotesGenerator;
+const parseTxt = (file: File): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve((e.target?.result as string) || '');
+    reader.onerror = (e) => reject(e);
+    reader.readAsText(file);
+  });
+};
+
+// Strips WebVTT headers, timestamps, cue numbers and IDs to leave clean spoken text.
+const parseVtt = async (file: File): Promise<string> => {
+  const text = await parseTxt(file);
+
+  let cleaned = text
+    .replace(/^WEBVTT[\s\S]*?\n\n/g, '')
+    .replace(/(\d{2}:)?\d{2}:\d{2}\.\d{3}\s+-->\s+(\d{2}:)?\d{2}:\d{2}\.\d{3}.*/g, '')
+    .replace(/^\s*\d+\s*$/gm, '')
+    .replace(/^[0-9a-fA-F-]{36}$/gm, '')
+    .replace(/^NOTE\s+.*/gm, '');
+
+  cleaned = cleaned.replace(/\n{3,}/g, '\n\n');
+
+  return cleaned.trim();
+};
