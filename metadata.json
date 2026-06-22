@@ -1,0 +1,5 @@
+{
+  "name": "Be10X Content Studio",
+  "description": "A combined tool with two modes that share one transcript: a Session Notes generator that turns a transcript into professional HTML post-read notes, and a Quiz Generator that turns the same transcript into a structured JSON quiz for LMS import. Powered by Gemini.",
+  "requestFramePermissions": []
+}
