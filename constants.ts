@@ -1,4 +1,4 @@
-export const GEMINI_MODEL = 'gemini-2.0-flash';
+export const GEMINI_MODEL = 'gemini-2.5-flash';
 export const GEMINI_IMAGE_MODEL = 'gemini-3-pro-image-preview';
 
 // This is the prompt provided by the user to be used as the System Instruction

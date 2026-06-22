@@ -10,6 +10,11 @@ type Mode = 'notes' | 'quiz';
 
 const STORAGE_KEY = 'be10x_gemini_key';
 
+// API keys are plain ASCII. Strip anything that isn't printable ASCII
+// (spaces, line breaks, zero-width chars, smart quotes, etc.) so a stray
+// pasted character can't crash the request with a Headers error.
+const sanitizeKey = (k: string) => k.replace(/[^\x21-\x7E]/g, '');
+
 const App: React.FC = () => {
   const [mode, setMode] = useState<Mode>('notes');
 
@@ -28,7 +33,7 @@ const App: React.FC = () => {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) setSavedKey(saved);
+      if (saved) setSavedKey(sanitizeKey(saved));
     } catch (e) {
       // ignore storage errors
     }
@@ -36,11 +41,12 @@ const App: React.FC = () => {
   }, []);
 
   const handleKeySubmit = (key: string, remember: boolean) => {
-    setApiKey(key);
+    const clean = sanitizeKey(key);
+    setApiKey(clean);
     try {
       if (remember) {
-        localStorage.setItem(STORAGE_KEY, key);
-        setSavedKey(key);
+        localStorage.setItem(STORAGE_KEY, clean);
+        setSavedKey(clean);
       } else {
         localStorage.removeItem(STORAGE_KEY);
         setSavedKey('');
